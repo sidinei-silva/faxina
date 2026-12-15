@@ -1,114 +1,114 @@
 # Faxina
 
-App desktop que mostra o que ocupa o disco, separa o que pode sair do que deve ficar e limpa só o que você confirmar. Funciona em distros da família **Arch** (Garuda, Manjaro, EndeavourOS) e **Debian/Ubuntu** (Ubuntu 22.04+, Mint, Pop!_OS), com atenção especial a btrfs, Docker e kind.
+App desktop para Linux que mostra o que ocupa o disco, separa o que pode sair do que deve ficar e limpa só o que você confirmar.
 
-A tela inicial mostra a distro detectada (pelo `/etc/os-release`), o sistema de arquivos e quais ferramentas foram encontradas, com o comando para instalar as que faltam. Em outras distros, a home, o Docker e os logs funcionam, mas os pacotes do sistema ficam de fora.
+Funciona em distros da família **Arch** (Arch, Garuda, Manjaro, EndeavourOS) e **Debian/Ubuntu** (Ubuntu 22.04+, Debian 12+, Mint, Pop!_OS). A distro é detectada sozinha, e cada uma usa as ferramentas que tem. Feito em Go + [Wails](https://wails.io) + Svelte, com interface em português.
 
-## Status dos itens
+![Tela inicial: sistema detectado e ferramentas encontradas](docs/screenshots/home.png)
+
+## Como funciona
+
+1. **Tela inicial.** Mostra a distro, o sistema de arquivos, o uso do disco e quais ferramentas foram encontradas, com o comando para instalar as que faltam.
+2. **Varredura.** Só leitura. Percorre a pasta pessoal, o Docker e os pacotes do sistema, e classifica cada item.
+3. **Escolha.** Os itens Removíveis já vêm marcados. O resto só entra se você marcar.
+4. **Revisão.** Mostra cada comando que será executado. Antes de executar, o app confere cada item de novo e recusa o que mudou desde a varredura.
+
+![Resultado da varredura agrupado por tipo](docs/screenshots/lista.png)
+
+### Status dos itens
 
 | Status | Significado | Limpeza |
 |---|---|---|
-| Removível | Regra explícita diz que pode sair | Já vem marcado |
-| Candidato | Provavelmente dispensável | Só se você marcar |
-| Em uso | Usado por container, pod ou processo | Recusada |
-| Protegido | Dados pessoais, gc-stack ou item sem regra | Recusada |
+| **Removível** | Uma regra explícita diz que pode sair | Já vem marcado |
+| **Candidato** | Provavelmente dispensável | Só se você marcar |
+| **Em uso** | Usado por container, pod do kind ou processo aberto | Recusada |
+| **Protegido** | Dados pessoais, item sem regra ou que exige ação manual | Recusada |
 
-## Requisitos
+Item sem regra conhecida é sempre Protegido.
 
-O binário usa o WebKitGTK **do sistema** (ligação dinâmica), então essas bibliotecas não vão embarcadas: instale pelo gerenciador de pacotes. Gere o binário na mesma distro onde ele vai rodar, pois um binário feito no Arch costuma exigir uma glibc mais nova que a do Ubuntu.
-
-### Para compilar
-
-Go, Node e o CLI do Wails v2 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1`), mais:
-
-| | Arch / Garuda | Ubuntu 22.04+ / Debian 12+ |
-|---|---|---|
-| Compilador e GTK/WebKit | `sudo pacman -S base-devel gtk3 webkit2gtk-4.1` | `sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev` |
-
-### Para rodar
-
-| Função | Arch / Garuda | Ubuntu / Debian |
-|---|---|---|
-| Janela (obrigatório) | `gtk3 webkit2gtk-4.1` | `libgtk-3-0 libwebkit2gtk-4.1-0` (já vêm no Ubuntu desktop) |
-| Pedir senha para limpar pacotes | `polkit` (`pkexec`) | `pkexec` (no 22.04: `policykit-1`) |
-| Cache de pacotes | `pacman-contrib` (`paccache`) | `apt-get`, já incluído |
-| Docker, kind (opcional) | Docker no grupo `docker`, `kind`, `kubectl` | idem |
-| Snapshots (opcional) | `snapper` | — |
-| Revisões de snaps (opcional) | — | `snapd` |
-
-Ferramenta ausente não quebra nada: os itens que dependem dela simplesmente não aparecem.
-
-## O que é analisado em cada sistema
+### O que é analisado
 
 | Item | Arch | Ubuntu | Limpeza |
 |---|---|---|---|
-| Pasta pessoal, caches, `node_modules`, Lixeira, Steam | ✓ | ✓ | Pelo app |
-| Docker (imagens, volumes, build cache) e kind | ✓ | ✓ | Pelo app |
-| Journal do systemd | ✓ | ✓ | Manual (comando sugerido) |
-| Cache de pacotes | `paccache` | `/var/cache/apt/archives` | Pelo app, com senha |
-| Pacotes sem uso | órfãos do pacman | `apt autoremove` simulado | Manual |
-| Snapshots do snapper | ✓ | se instalado | Manual |
-| Revisões antigas de snaps | — | ✓ | Manual |
+| Caches, Lixeira, `node_modules`, módulos Go, backups, arquivos grandes | ✓ | ✓ | Pelo app |
+| Docker: imagens, volumes e build cache, cruzando com os pods do kind | ✓ | ✓ | Pelo app |
+| Jogos da Steam (nativa, snap ou flatpak) | ✓ | ✓ | Pela Steam |
+| Cache de pacotes | `paccache` | `/var/cache/apt/archives` | Pelo app, pedindo senha |
+| Pacotes sem uso | órfãos do pacman | `apt autoremove` simulado | Comando sugerido |
+| Logs do journal | ✓ | ✓ | Comando sugerido |
+| Snapshots do snapper | ✓ | se instalado | Comando sugerido |
+| Revisões antigas de snaps | — | ✓ | Comando sugerido |
 
-A Steam é procurada na instalação nativa, em `~/.steam/debian-installation`, no snap e no flatpak.
+Em outras distros, a pasta pessoal, o Docker e os logs continuam funcionando. Só os pacotes do sistema ficam de fora.
 
-## Uso
+### Segurança
+
+![Revisão antes de limpar, com os comandos exatos](docs/screenshots/revisao.png)
+
+- A interface envia só IDs. Status, ação e alvo vêm sempre da última varredura feita pelo backend.
+- Cada prévia vale uma única vez, e cada item é revalidado logo antes de executar.
+- Volumes e imagens Docker são removidos um a um, sem `-f` e sem `prune` global. A única exceção é `docker builder prune`.
+- A remoção de caminhos não segue symlinks.
+- `pkexec` só roda comandos fixos: `paccache` no Arch e `apt-get clean` no Ubuntu.
+- Para saber o que há em volumes sem container, a varredura cria um container temporário de `alpine`, sem rede e com os volumes só para leitura, e o remove no fim.
+- Toda limpeza real fica registrada em `~/.local/state/faxina/clean.jsonl`.
+
+**Apagar não tem como desfazer.** Confira a revisão antes de confirmar.
+
+## Dependências
+
+O app usa o WebKitGTK **do sistema**, por isso essas bibliotecas não vão dentro do binário. **Compile na mesma distro onde o app vai rodar.** Um binário gerado no Arch costuma não abrir no Ubuntu, porque exige uma glibc mais nova.
+
+### Arch / Garuda
+
+```sh
+# para compilar (Go 1.26+ e Node 22+)
+sudo pacman -S --needed base-devel go nodejs npm gtk3 webkit2gtk-4.1
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+
+# para usar tudo
+sudo pacman -S --needed polkit pacman-contrib
+```
+
+### Ubuntu 22.04+ / Debian 12+
+
+```sh
+# para compilar (Go 1.26+ e Node 22+; se os do apt forem antigos, use mise, asdf ou os instaladores oficiais)
+sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+
+# para usar tudo (no 22.04, o pkexec vem no pacote policykit-1)
+sudo apt install pkexec
+```
+
+### Opcionais, nas duas distros
+
+- **Docker**, com seu usuário no grupo `docker`: análise de imagens, volumes e build cache.
+- **`kind` e `kubectl`**: saber quais imagens o cluster local usa.
+- **`snapper`** (Arch) ou **`snapd`** (Ubuntu).
+
+Se faltar alguma ferramenta, os itens que dependem dela simplesmente não aparecem. A tela inicial mostra o que falta.
+
+## Como rodar
 
 ```sh
 make build             # gera build/bin/faxina
-./build/bin/faxina     # abre a tela inicial; a varredura começa no botão
-make check             # vet, testes e svelte-check
-make scan              # varredura em JSON, sem UI
-make dry-run           # prévia do Clean padrão, sem alterar nada
+./build/bin/faxina     # abre o app
+
+make dev               # modo desenvolvimento, com recarga automática
+make check             # go vet, testes e svelte-check
+make scan              # varredura em JSON, sem interface
+make dry-run           # prévia da limpeza padrão, sem alterar nada
 ```
 
-## O que a varredura altera
+O Makefile já passa `-tags webkit2_41`, que serve para Arch e Ubuntu 22.04+.
 
-Nada nos seus dados. Para saber o conteúdo dos volumes Docker sem container, ela cria um container temporário de `alpine:3.22`, com os volumes em modo somente leitura e sem rede, e o remove em seguida sem `-v`. Se a imagem não existir, ela é baixada e removida no fim. Se a inspeção falhar, os volumes ficam como Candidatos.
+## Por que o espaço liberado pode diferir da estimativa
 
-## Regras de volumes
+Camadas de imagens Docker são compartilhadas e hardlinks apontam para os mesmos dados. No btrfs, a compressão faz o tamanho medido ser maior que o ocupado de fato, e snapshots podem manter dados apagados. A tela final mostra a diferença real no espaço livre e permite medir de novo.
 
-| Volume sem container | Status |
-|---|---|
-| Anônimo, mais de 7 dias, só com dados de registry | Removível |
-| Anônimo, mais de 7 dias, vazio | Removível |
-| Anônimo com MySQL, Postgres, Redis ou conteúdo desconhecido | Candidato |
-| Anônimo com menos de 7 dias | Candidato |
-| Nomeado | Candidato |
+## Limitações
 
-## Regras de imagens
-
-| Imagem sem container ou pod | Status |
-|---|---|
-| Sem tag | Removível |
-| Tag mais antiga de um nome repetido, mesmo recente | Removível |
-| Tag mais recente de cada nome | Candidato |
-| Tags de versão em imagens externas, como `mysql:5.7` e `mysql:8.0` | Candidato |
-| `registry` e `kindest/node` com tag | Protegido |
-
-## Segurança da limpeza
-
-- A UI envia só IDs. Status, ação e alvo vêm da última varredura no backend.
-- Cada prévia vale uma única vez, e cada item é revalidado logo antes de executar.
-- Volumes e imagens são removidos um a um, sem `-f` e sem prune global. A exceção é `docker builder prune`, sempre `-a -f`, com filtro de idade quando o item é o cache antigo.
-- Caminhos seguem uma allowlist por tipo de item, sem seguir symlinks.
-- `pkexec` só roda comandos fixos: o script de `paccache` no Arch e `/usr/bin/apt-get clean` no Ubuntu. Nenhum dado da varredura entra nesses comandos.
-- Toda execução real fica em `~/.local/state/faxina/clean.jsonl`.
-
-**Apagar não tem como desfazer.** Confira a prévia antes de confirmar.
-
-## Por que o valor real difere da estimativa
-
-Camadas de imagens Docker são compartilhadas e hardlinks apontam para os mesmos dados. No btrfs, `compress=zstd` faz o tamanho medido ser maior que o ocupado de fato, e snapshots podem manter dados apagados. Por isso a tela final mostra a diferença real no espaço livre, com a opção de medir de novo.
-
-## Limitações conhecidas
-
-- Mede só a biblioteca padrão de cada instalação da Steam e ignora subvolumes aninhados na home.
-- No Ubuntu, `apt autoremove` e revisões de snaps são apenas indicados: a remoção é manual.
-- Snapshots do snapper são apenas indicados: listar e medir exige root.
-- Um volume nomeado nunca é Removível, mesmo vazio.
-- A detecção de arquivos abertos enxerga apenas os processos do seu usuário.
-
-## Origem do maior resíduo nesta máquina
-
-O `gc cluster up` cria o `registry:3` sem volume nomeado. A imagem declara `VOLUME`, então cada container recriado gera um volume anônimo novo, e os antigos ficam para trás ao remover o container sem `-v`. Na primeira inspeção eram 31 volumes e 140 GB. Usar um volume nomeado em `cli/internal/actions/cluster.go` do gc-stack evitaria o acúmulo.
+- A detecção de arquivos abertos enxerga só os processos do seu usuário.
+- Um volume Docker nomeado nunca é Removível, mesmo vazio.
+- Subvolumes e pontos de montagem dentro da pasta pessoal são ignorados.

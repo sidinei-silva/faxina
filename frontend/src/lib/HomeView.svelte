@@ -93,13 +93,13 @@
   .facts {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 18px;
+    gap: 6px 9px;
     margin: 12px 0 0;
     padding: 0;
     list-style: none;
     color: var(--muted);
   }
-  .facts li + li::before { content: '·'; margin-right: 18px; margin-left: -10px; }
+  .facts li + li::before { content: '·'; margin-right: 9px; }
   .notice {
     max-width: 72ch;
     margin: 18px 0 0;
