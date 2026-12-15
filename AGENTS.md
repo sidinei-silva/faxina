@@ -8,6 +8,8 @@ App desktop (Go + Wails v2 + Svelte/TS) que varre o disco, classifica o que ocup
 - `make check`: `go vet`, testes e `svelte-check`
 - `make scan`: varredura em JSON, sem UI
 - `make dry-run`: prévia do Clean, sem alterar nada
+- `make dist`: binário de distribuição sem o CLI do Wails (usado pelo PKGBUILD e pelo .deb)
+- `make package-deb VERSION=x.y.z` / `make package-arch`: pacotes locais; o release oficial sai do workflow `.github/workflows/release.yml` ao enviar uma tag `vX.Y.Z`
 
 O build exige `-tags webkit2_41` (Arch e Ubuntu 22.04+ têm `webkit2gtk-4.1`). O Makefile já passa a tag. Gere o binário na distro de destino: a glibc do Arch é mais nova que a do Ubuntu.
 

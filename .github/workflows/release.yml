@@ -1,0 +1,75 @@
+name: release
+
+# Ao enviar uma tag vX.Y.Z: testa, gera o .deb (Ubuntu 22.04) e o pacote do Arch, e publica o release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dependências de build
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev dpkg-dev
+      - name: Testes
+        run: |
+          make frontend/dist/index.html
+          go test -tags webkit2_41 ./internal/...
+      - name: Gerar .deb
+        run: VERSION="${GITHUB_REF_NAME#v}" bash packaging/deb/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: dist/*.deb
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências de build
+        run: pacman -Syu --noconfirm --needed go npm git gtk3 webkit2gtk-4.1 pacman-contrib
+      - name: Gerar pacote
+        run: |
+          useradd -m builder
+          mkdir -p /tmp/pkg
+          cp packaging/arch/PKGBUILD /tmp/pkg/
+          sed -i "s/^pkgver=.*/pkgver=${GITHUB_REF_NAME#v}/" /tmp/pkg/PKGBUILD
+          chown -R builder /tmp/pkg
+          cd /tmp/pkg
+          su builder -c 'updpkgsums && makepkg -f --noconfirm'
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp PKGBUILD *.pkg.tar.zst "$GITHUB_WORKSPACE/dist/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: dist/*
+
+  publish:
+    needs: [deb, arch]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum *.deb *.pkg.tar.zst > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Faxina $GITHUB_REF_NAME" --generate-notes \
+            *.deb *.pkg.tar.zst PKGBUILD SHA256SUMS

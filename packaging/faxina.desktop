@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Faxina
+GenericName=Limpeza de disco
+Comment=Mostra o que ocupa o disco e limpa só o que é seguro
+Exec=faxina
+Icon=faxina
+Terminal=false
+Categories=System;Utility;
+Keywords=disco;limpeza;docker;cache;espaço;
+StartupWMClass=faxina

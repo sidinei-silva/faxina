@@ -11,6 +11,9 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 )
 
+// version é definido pelo -ldflags no build de distribuição.
+var version = "dev"
+
 //go:embed all:frontend/dist
 var assets embed.FS
 
@@ -20,7 +23,7 @@ func extendPath() {
 	if err != nil {
 		return
 	}
-	extra := []string{filepath.Join(home, ".local/share/mise/shims"), filepath.Join(home, ".local/bin"), "/usr/local/bin"}
+	extra := []string{filepath.Join(home, ".local/share/mise/shims"), filepath.Join(home, ".local/bin"), filepath.Join(home, "go/bin"), "/usr/local/bin"}
 	_ = os.Setenv("PATH", os.Getenv("PATH")+":"+strings.Join(extra, ":"))
 }
 

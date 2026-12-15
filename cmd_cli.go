@@ -17,6 +17,9 @@ func runCLI(args []string) (handled bool, code int) {
 		return false, 0
 	}
 	switch args[0] {
+	case "--version":
+		fmt.Println("faxina", version)
+		return true, 0
 	case "--scan-json":
 		home, err := os.UserHomeDir()
 		if err != nil {

@@ -55,6 +55,26 @@ Em outras distros, a pasta pessoal, o Docker e os logs continuam funcionando. S�
 
 **Apagar não tem como desfazer.** Confira a revisão antes de confirmar.
 
+## Instalação
+
+Baixe o pacote da sua distro na [página de releases](https://github.com/sidinei-silva/faxina/releases/latest).
+
+**Ubuntu 22.04+ / Debian 12+**
+
+```sh
+sudo apt install ./faxina_*_amd64.deb
+```
+
+**Arch / Garuda**
+
+```sh
+sudo pacman -U faxina-*-x86_64.pkg.tar.zst
+```
+
+Se preferir compilar pelo PKGBUILD, baixe o `PKGBUILD` do release e rode `makepkg -si` na mesma pasta.
+
+Os pacotes já trazem as dependências obrigatórias e um atalho no menu de aplicativos. As ferramentas opcionais estão listadas abaixo. O arquivo `SHA256SUMS` de cada release confere a integridade dos pacotes.
+
 ## Dependências
 
 O app usa o WebKitGTK **do sistema**, por isso essas bibliotecas não vão dentro do binário. **Compile na mesma distro onde o app vai rodar.** Um binário gerado no Arch costuma não abrir no Ubuntu, porque exige uma glibc mais nova.
@@ -89,7 +109,7 @@ sudo apt install pkexec
 
 Se faltar alguma ferramenta, os itens que dependem dela simplesmente não aparecem. A tela inicial mostra o que falta.
 
-## Como rodar
+## Como rodar pelo código-fonte
 
 ```sh
 make build             # gera build/bin/faxina
@@ -102,6 +122,16 @@ make dry-run           # prévia da limpeza padrão, sem alterar nada
 ```
 
 O Makefile já passa `-tags webkit2_41`, que serve para Arch e Ubuntu 22.04+.
+
+### Pacotes e releases
+
+```sh
+make package-arch                    # pacote do Arch com o PKGBUILD (baixa a tag do GitHub)
+make package-deb VERSION=0.1.0       # .deb gerado num Ubuntu 22.04 via Docker, em dist/
+git tag v0.1.0 && git push origin v0.1.0   # publica o release
+```
+
+Enviar uma tag `vX.Y.Z` dispara o workflow `release`. Ele roda os testes, gera o `.deb` e o pacote do Arch e publica tudo no release, junto com o `PKGBUILD` e o `SHA256SUMS`.
 
 ## Por que o espaço liberado pode diferir da estimativa
 

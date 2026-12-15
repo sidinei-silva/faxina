@@ -1,0 +1,40 @@
+# Maintainer: Sidinei Silva <sidinei-silva@users.noreply.github.com>
+pkgname=faxina
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Mostra o que ocupa o disco e limpa só o que é seguro (Docker, caches e pacotes)'
+arch=('x86_64')
+url='https://github.com/sidinei-silva/faxina'
+license=('unknown')
+depends=('gtk3' 'webkit2gtk-4.1')
+makedepends=('go' 'npm' 'git')
+optdepends=(
+  'polkit: pedir a senha para limpar o cache do pacman'
+  'pacman-contrib: estimar e limpar o cache do pacman'
+  'docker: analisar imagens, volumes e build cache'
+  'kind: saber quais imagens o cluster kind usa'
+  'kubectl: consultar os pods do cluster kind'
+  'snapper: indicar snapshots do btrfs'
+)
+options=('!lto' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS='-buildmode=pie -mod=readonly -modcacherw'
+  make dist VERSION="$pkgver"
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  go test -tags webkit2_41 ./internal/...
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 build/bin/faxina "$pkgdir/usr/bin/faxina"
+  install -Dm644 packaging/faxina.desktop "$pkgdir/usr/share/applications/faxina.desktop"
+  install -Dm644 build/appicon.png "$pkgdir/usr/share/pixmaps/faxina.png"
+}
