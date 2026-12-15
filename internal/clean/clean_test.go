@@ -355,11 +355,36 @@ func TestPaccacheScriptFixo(t *testing.T) {
 	}
 }
 
+func TestAptCleanComandoFixo(t *testing.T) {
+	it := m.Item{ID: "a", Source: m.SourceAptCache, Name: "a", Path: "/qualquer; rm -rf /"}
+	classify.Apply(&it, time.Now())
+	r := &runner.Fake{Outputs: map[string]string{"pkexec /usr/bin/apt-get clean": ""}}
+	s := newService(t, t.TempDir(), r, it)
+	plan, _ := s.Preview(context.Background(), []string{"a"})
+	if !plan.NeedsRoot || plan.Accepted != 1 {
+		t.Fatalf("plan: %+v", plan)
+	}
+	report, err := s.Execute(context.Background(), plan.ID, false, nil)
+	if err != nil || !report.Outcomes[0].OK {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+}
+
+func TestAcaoAptSoParaCacheDoApt(t *testing.T) {
+	it := m.Item{ID: "x", Source: m.SourceAptAutoremove, Name: "x", Status: m.StatusCandidate,
+		Action: m.Action{Kind: m.ActionAptClean}}
+	s := newService(t, t.TempDir(), &runner.Fake{}, it)
+	plan, _ := s.Preview(context.Background(), []string{"x"})
+	if plan.Accepted != 0 {
+		t.Fatalf("ação incompatível deveria ser recusada: %+v", plan)
+	}
+}
+
 func TestExplainGap(t *testing.T) {
-	if explainGap(10<<30, 1<<30) == "" {
+	if explainGap(10<<30, 1<<30, "btrfs") == "" || explainGap(10<<30, 1<<30, "ext4") == "" {
 		t.Error("diferença grande precisa de explicação")
 	}
-	if explainGap(10<<30, 9<<30) != "" || explainGap(1<<20, 0) != "" {
+	if explainGap(10<<30, 9<<30, "btrfs") != "" || explainGap(1<<20, 0, "ext4") != "" {
 		t.Error("não deveria explicar")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,7 +20,36 @@ var (
 	journalSizeRe   = regexp.MustCompile(`take up ([0-9.]+)([KMGT]?)`)
 )
 
-func collectSystem(ctx context.Context, r runner.Runner) ([]m.Item, []string) {
+// Locais do apt e do snapd; variáveis para os testes.
+var (
+	aptArchives = "/var/cache/apt/archives"
+	snapStore   = "/var/lib/snapd/snaps"
+)
+
+var (
+	aptRemoveRe  = regexp.MustCompile(`(?m)^Remv (\S+)`)
+	snapNameRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	snapRevRe    = regexp.MustCompile(`^x?[0-9]+$`)
+	debPkgNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9+.\-]*(:[a-z0-9]+)?$`)
+)
+
+// collectSystem roda os coletores da família detectada e os comuns a todas.
+func collectSystem(ctx context.Context, r runner.Runner, sys m.System) ([]m.Item, []string) {
+	var items []m.Item
+	var warnings []string
+	switch sys.Family {
+	case m.FamilyArch:
+		items, warnings = collectPacman(ctx, r)
+	case m.FamilyDebian:
+		items, warnings = collectApt(ctx, r)
+		items = append(items, collectSnap(ctx, r)...)
+	default:
+		warnings = append(warnings, "Distribuição não reconhecida: a análise de pacotes do sistema foi pulada.")
+	}
+	return append(items, collectCommon(ctx, r)...), warnings
+}
+
+func collectPacman(ctx context.Context, r runner.Runner) ([]m.Item, []string) {
 	var items []m.Item
 	var warnings []string
 
@@ -29,7 +59,7 @@ func collectSystem(ctx context.Context, r runner.Runner) ([]m.Item, []string) {
 		out, err := r.Run(ctx, "env", append([]string{"LC_ALL=C", "paccache"}, args...)...)
 		if err != nil {
 			paccacheOK = false
-			warnings = append(warnings, "Não foi possível estimar o cache do pacman: "+err.Error())
+			warnings = append(warnings, "Não foi possível estimar o cache do pacman (instale pacman-contrib): "+err.Error())
 			break
 		}
 		saved += parsePaccacheSaved(out)
@@ -61,7 +91,101 @@ func collectSystem(ctx context.Context, r runner.Runner) ([]m.Item, []string) {
 			})
 		}
 	}
+	return items, warnings
+}
 
+func collectApt(ctx context.Context, r runner.Runner) ([]m.Item, []string) {
+	var items []m.Item
+	var warnings []string
+
+	// Os .deb baixados são legíveis pelo usuário; partial/ é só do root e fica de fora.
+	debs, _ := filepath.Glob(filepath.Join(aptArchives, "*.deb"))
+	var cache int64
+	for _, p := range debs {
+		if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() {
+			cache += info.Size()
+		}
+	}
+	if cache > 0 {
+		items = append(items, m.Item{
+			ID: m.NewID(m.SourceAptCache, "archives"), Source: m.SourceAptCache, Group: m.GroupSystem,
+			Name: "Pacotes baixados pelo apt", Path: aptArchives,
+			Detail:    fmt.Sprintf("%d arquivos .deb já instalados ou obsoletos. Pede a senha do sistema ao limpar.", len(debs)),
+			SizeBytes: cache,
+		})
+	}
+
+	out, err := r.Run(ctx, "env", "LC_ALL=C", "apt-get", "-s", "autoremove")
+	if err != nil {
+		warnings = append(warnings, "Não foi possível simular o apt autoremove: "+err.Error())
+		return items, warnings
+	}
+	var pkgs []string
+	for _, match := range aptRemoveRe.FindAllStringSubmatch(out, -1) {
+		if debPkgNameRe.MatchString(match[1]) {
+			pkgs = append(pkgs, match[1])
+		}
+	}
+	if len(pkgs) == 0 {
+		return items, warnings
+	}
+	var size int64
+	args := append([]string{"-W", "-f=${Installed-Size}\n"}, pkgs...)
+	if sizes, err := r.Run(ctx, "dpkg-query", args...); err == nil {
+		for _, f := range strings.Fields(sizes) {
+			if kib, err := strconv.ParseInt(f, 10, 64); err == nil {
+				size += kib << 10
+			}
+		}
+	}
+	items = append(items, m.Item{
+		ID: m.NewID(m.SourceAptAutoremove, "autoremove"), Source: m.SourceAptAutoremove, Group: m.GroupSystem,
+		Name:      fmt.Sprintf("%d pacotes que o apt autoremove tiraria", len(pkgs)),
+		Detail:    strings.Join(pkgs, ", "),
+		SizeBytes: size, SizeEstimated: true,
+		Facts: m.Facts{ManualHint: "sudo apt autoremove"},
+	})
+	return items, warnings
+}
+
+// collectSnap soma as revisões desativadas que o snapd guarda para rollback.
+func collectSnap(ctx context.Context, r runner.Runner) []m.Item {
+	out, err := r.Run(ctx, "env", "LC_ALL=C", "snap", "list", "--all")
+	if err != nil {
+		return nil
+	}
+	var size int64
+	var names, cmds []string
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || !strings.Contains(f[len(f)-1], "disabled") {
+			continue
+		}
+		name, rev := f[0], f[2]
+		if !snapNameRe.MatchString(name) || !snapRevRe.MatchString(rev) {
+			continue
+		}
+		if info, err := os.Lstat(filepath.Join(snapStore, name+"_"+rev+".snap")); err == nil {
+			size += info.Size()
+		}
+		names = append(names, name+" ("+rev+")")
+		cmds = append(cmds, "sudo snap remove "+name+" --revision="+rev)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return []m.Item{{
+		ID: m.NewID(m.SourceSnapRevisions, "disabled"), Source: m.SourceSnapRevisions, Group: m.GroupSystem,
+		Name:      fmt.Sprintf("%d revisões antigas de snaps", len(names)),
+		Detail:    strings.Join(names, ", "),
+		Path:      snapStore,
+		SizeBytes: size, SizeEstimated: true,
+		Facts: m.Facts{ManualHint: strings.Join(cmds, " && ")},
+	}}
+}
+
+func collectCommon(ctx context.Context, r runner.Runner) []m.Item {
+	var items []m.Item
 	if out, err := r.Run(ctx, "env", "LC_ALL=C", "journalctl", "--disk-usage"); err == nil {
 		if match := journalSizeRe.FindStringSubmatch(out); match != nil {
 			items = append(items, m.Item{
@@ -84,7 +208,7 @@ func collectSystem(ctx context.Context, r runner.Runner) ([]m.Item, []string) {
 			Facts: m.Facts{ManualHint: "sudo snapper -c root list"},
 		})
 	}
-	return items, warnings
+	return items
 }
 
 func parsePaccacheSaved(out string) int64 {

@@ -16,6 +16,7 @@ const (
 	builderPruneOld = "docker builder prune -a -f --filter until=168h"
 	builderPruneAll = "docker builder prune -a -f"
 	paccacheCommand = "pkexec paccache -rk2 && paccache -ruk0"
+	aptCleanCommand = "pkexec apt-get clean"
 )
 
 // Apply preenche status, motivo, ação e idade do item.
@@ -162,6 +163,13 @@ func Apply(it *m.Item, now time.Time) {
 		set(m.StatusCandidate, "Pacotes instalados como dependência e não mais exigidos: revise a lista antes.", none)
 	case m.SourceJournal:
 		set(m.StatusCandidate, "Logs do sistema: reduza com o comando sugerido.", none)
+	case m.SourceAptCache:
+		set(m.StatusRemovable, "Pacotes .deb já baixados: o apt baixa de novo se precisar.",
+			m.Action{Kind: m.ActionAptClean, Command: aptCleanCommand, NeedsRoot: true})
+	case m.SourceAptAutoremove:
+		set(m.StatusCandidate, "Pacotes instalados como dependência e não mais exigidos: revise a lista antes.", none)
+	case m.SourceSnapRevisions:
+		set(m.StatusCandidate, "Revisões antigas que o snap guarda para rollback: remova com o comando sugerido.", none)
 	case m.SourceSnapshots:
 		set(m.StatusProtected, "Snapshots permitem rollback: a remoção é manual.", none)
 

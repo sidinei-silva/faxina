@@ -22,9 +22,10 @@ import (
 	"faxina/internal/scan"
 )
 
-// Script fixo do pacman: nunca recebe dados da varredura.
+// Comandos fixos de root: nunca recebem dados da varredura.
 const (
 	paccacheScript = "/usr/bin/paccache -rk2 && /usr/bin/paccache -ruk0"
+	aptGetPath     = "/usr/bin/apt-get"
 	maxLargeFile   = 1 << 30
 )
 
@@ -84,12 +85,15 @@ type Options struct {
 	ProcRoot  string
 	AuditPath string
 	ReadDisk  func() (m.Disk, error)
-	Now       func() time.Time
+	// Filesystem ajusta a explicação da diferença entre estimado e liberado.
+	Filesystem string
+	Now        func() time.Time
 }
 
 // Service guarda a última varredura e as prévias válidas.
 type Service struct {
 	opts  Options
+	fs    string
 	mu    sync.Mutex
 	items map[string]m.Item
 	plans map[string]*Plan
@@ -106,13 +110,16 @@ func New(o Options) *Service {
 	if o.ReadDisk == nil {
 		o.ReadDisk = func() (m.Disk, error) { return scan.ReadDisk("/") }
 	}
-	return &Service{opts: o, plans: map[string]*Plan{}}
+	return &Service{opts: o, fs: o.Filesystem, plans: map[string]*Plan{}}
 }
 
 // SetScan troca a varredura de referência e invalida as prévias anteriores.
 func (s *Service) SetScan(r m.ScanResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r.System.Filesystem != "" {
+		s.fs = r.System.Filesystem
+	}
 	s.items = make(map[string]m.Item, len(r.Items))
 	for _, it := range r.Items {
 		s.items[it.ID] = it
@@ -270,16 +277,19 @@ func (s *Service) Execute(ctx context.Context, planID string, dryRun bool, progr
 	report.After, _ = s.opts.ReadDisk()
 	report.FreedBytes = report.After.FreeBytes - report.Before.FreeBytes
 	if !dryRun {
-		report.Note = explainGap(report.EstimatedBytes, report.FreedBytes)
+		report.Note = explainGap(report.EstimatedBytes, report.FreedBytes, s.fs)
 	}
 	return report, nil
 }
 
-func explainGap(estimated, freed int64) string {
-	if estimated >= 1<<30 && freed < estimated/2 {
+func explainGap(estimated, freed int64, fs string) string {
+	if estimated < 1<<30 || freed >= estimated/2 {
+		return ""
+	}
+	if fs == "btrfs" {
 		return "Foi liberado bem menos que o estimado. No btrfs, isso pode vir de compressão, de snapshots que ainda guardam os dados ou da liberação em segundo plano. Meça de novo em alguns minutos."
 	}
-	return ""
+	return "Foi liberado bem menos que o estimado. Camadas compartilhadas do Docker, arquivos ainda abertos por algum processo ou hardlinks podem manter os dados no disco. Meça de novo em alguns minutos."
 }
 
 func (s *Service) run(ctx context.Context, it m.Item) error {
@@ -296,6 +306,8 @@ func (s *Service) run(ctx context.Context, it m.Item) error {
 		_, err = r.Run(ctx, "docker", "builder", "prune", "-a", "-f")
 	case m.ActionPaccache:
 		_, err = r.Run(ctx, "pkexec", "/usr/bin/sh", "-c", paccacheScript)
+	case m.ActionAptClean:
+		_, err = r.Run(ctx, "pkexec", aptGetPath, "clean")
 	case m.ActionRemovePath:
 		err = removePath(it)
 	default:
@@ -360,7 +372,7 @@ func (s *Service) audit(event map[string]any) error {
 func sortEntries(entries []Entry, items map[string]m.Item) {
 	rank := map[m.ActionKind]int{
 		m.ActionImageRm: 0, m.ActionVolumeRm: 1, m.ActionBuilderPruneOld: 2, m.ActionBuilderPruneAll: 3,
-		m.ActionRemovePath: 4, m.ActionPaccache: 5,
+		m.ActionRemovePath: 4, m.ActionPaccache: 5, m.ActionAptClean: 5,
 	}
 	sort.SliceStable(entries, func(a, b int) bool {
 		ra, rb := rank[items[entries[a].ItemID].Action.Kind], rank[items[entries[b].ItemID].Action.Kind]
@@ -401,6 +413,7 @@ var allowedActions = map[m.Source]m.ActionKind{
 	m.SourceTrash: m.ActionRemovePath, m.SourceRegenCache: m.ActionRemovePath, m.SourceAppCache: m.ActionRemovePath,
 	m.SourceToolCache: m.ActionRemovePath, m.SourceNodeModules: m.ActionRemovePath, m.SourceGoMod: m.ActionRemovePath,
 	m.SourceBackup: m.ActionRemovePath, m.SourceLargeFile: m.ActionRemovePath, m.SourcePacmanCache: m.ActionPaccache,
+	m.SourceAptCache: m.ActionAptClean,
 }
 
 func (v *validator) check(it m.Item) error {

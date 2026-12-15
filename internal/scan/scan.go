@@ -10,6 +10,7 @@ import (
 	"faxina/internal/classify"
 	m "faxina/internal/model"
 	"faxina/internal/runner"
+	"faxina/internal/sysinfo"
 )
 
 // SystemRoots são medidos apenas para informação.
@@ -21,6 +22,8 @@ type Options struct {
 	Runner   runner.Runner
 	Now      time.Time
 	ProcRoot string
+	// System vem do sysinfo; vazio, é detectado aqui.
+	System   m.System
 	Progress func(stage string)
 }
 
@@ -32,6 +35,9 @@ func Run(ctx context.Context, o Options) m.ScanResult {
 	}
 	if o.ProcRoot == "" {
 		o.ProcRoot = "/proc"
+	}
+	if o.System.Family == "" {
+		o.System = sysinfo.Detect()
 	}
 	progress := func(s string) {
 		if o.Progress != nil {
@@ -62,7 +68,7 @@ func Run(ctx context.Context, o Options) m.ScanResult {
 		its, w2 := collectDocker(ctx, o.Runner, kube, o.Now)
 		return its, append(w, w2...)
 	})
-	collect("Analisando pacotes do sistema", func() ([]m.Item, []string) { return collectSystem(ctx, o.Runner) })
+	collect("Analisando pacotes do sistema", func() ([]m.Item, []string) { return collectSystem(ctx, o.Runner, o.System) })
 	collect("Medindo diretórios do sistema", func() ([]m.Item, []string) { return ScanSystem(ctx, SystemRoots, o.Now) })
 	collect("Percorrendo a pasta pessoal", func() ([]m.Item, []string) { return ScanHome(ctx, o.Home, o.Now, progress) })
 	wg.Wait()
@@ -91,7 +97,7 @@ func Run(ctx context.Context, o Options) m.ScanResult {
 		warnings = append(warnings, "Varredura cancelada: os resultados estão incompletos.")
 	}
 	return m.ScanResult{
-		ScannedAt: o.Now, DurationMs: time.Since(start).Milliseconds(),
+		System: o.System, ScannedAt: o.Now, DurationMs: time.Since(start).Milliseconds(),
 		Disk: disk, Items: items, Warnings: warnings,
 	}
 }

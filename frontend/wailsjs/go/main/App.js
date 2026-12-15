@@ -21,3 +21,7 @@ export function ReadDisk() {
 export function Scan() {
   return window['go']['main']['App']['Scan']();
 }
+
+export function System() {
+  return window['go']['main']['App']['System']();
+}

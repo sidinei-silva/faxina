@@ -12,3 +12,5 @@ export function Preview(arg1:Array<string>):Promise<clean.Plan>;
 export function ReadDisk():Promise<model.Disk>;
 
 export function Scan():Promise<model.ScanResult>;
+
+export function System():Promise<model.System>;

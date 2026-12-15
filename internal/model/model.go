@@ -58,6 +58,9 @@ const (
 	SourceOrphanPkgs     Source = "orphan_packages"
 	SourceJournal        Source = "journal"
 	SourceSnapshots      Source = "snapshots"
+	SourceAptCache       Source = "apt_cache"
+	SourceAptAutoremove  Source = "apt_autoremove"
+	SourceSnapRevisions  Source = "snap_revisions"
 )
 
 // ActionKind é a operação de limpeza. O conjunto é fechado de propósito.
@@ -71,6 +74,7 @@ const (
 	ActionBuilderPruneAll ActionKind = "docker_builder_prune_all"
 	ActionRemovePath      ActionKind = "remove_path"
 	ActionPaccache        ActionKind = "paccache"
+	ActionAptClean        ActionKind = "apt_clean"
 )
 
 // Action descreve a limpeza de um item. Command serve só para exibição.
@@ -154,8 +158,37 @@ type Disk struct {
 	UsedPercent float64 `json:"usedPercent"`
 }
 
+// Family agrupa distribuições que compartilham o gerenciador de pacotes.
+type Family string
+
+const (
+	FamilyArch    Family = "arch"
+	FamilyDebian  Family = "debian"
+	FamilyUnknown Family = "unknown"
+)
+
+// Tool é um comando externo que habilita parte da análise ou da limpeza.
+type Tool struct {
+	Name     string `json:"name"`
+	Purpose  string `json:"purpose"`
+	Found    bool   `json:"found"`
+	Optional bool   `json:"optional"`
+	Install  string `json:"install"`
+}
+
+// System descreve a máquina analisada.
+type System struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Family         Family `json:"family"`
+	PackageManager string `json:"packageManager"`
+	Filesystem     string `json:"filesystem"`
+	Tools          []Tool `json:"tools"`
+}
+
 // ScanResult é o resultado completo de uma varredura.
 type ScanResult struct {
+	System     System    `json:"system"`
 	ScannedAt  time.Time `json:"scannedAt"`
 	DurationMs int64     `json:"durationMs"`
 	Disk       Disk      `json:"disk"`

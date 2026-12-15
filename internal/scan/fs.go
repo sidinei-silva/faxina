@@ -33,6 +33,14 @@ var toolCaches = map[string]bool{
 	"pnpm": true, "torch": true, "JetBrains": true,
 }
 
+// Instalações da Steam: nativa (Arch e .deb), antiga do Debian, snap e flatpak.
+var steamRoots = []string{
+	".local/share/Steam",
+	".steam/debian-installation",
+	"snap/steam/common/.local/share/Steam",
+	".var/app/com.valvesoftware.Steam/.local/share/Steam",
+}
+
 var backupNameRe = regexp.MustCompile(`(?i)(\.(bak|backup|dump|old)$|\.sql\.(gz|zst|xz|bz2)$|\.sql$|[-_.]backup[-_.].*\.(tar|tgz|zip|gz|zst|7z)$)`)
 
 var lockfiles = []string{"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "npm-shrinkwrap.json"}
@@ -60,7 +68,7 @@ type fsScan struct {
 	gcStack  string
 	now      time.Time
 	progress func(string)
-	steam    map[string]steamGame
+	steam    map[string]map[string]steamGame
 
 	sem     chan struct{}
 	wg      sync.WaitGroup
@@ -81,7 +89,13 @@ func ScanHome(ctx context.Context, home string, now time.Time, progress func(str
 	s := newFSScan(ctx, now, progress)
 	s.home = home
 	s.gcStack = filepath.Join(home, "meus_projetos/dev/work/gamersclub/gc-stack")
-	s.steam = readSteamLibrary(filepath.Join(home, ".local/share/Steam/steamapps"))
+	s.steam = map[string]map[string]steamGame{}
+	for _, root := range steamRoots {
+		apps := filepath.Join(home, root, "steamapps")
+		if games := readSteamLibrary(apps); len(games) > 0 {
+			s.steam[filepath.Join(apps, "common")] = games
+		}
+	}
 	s.walkRoot(home, nil)
 	return s.finish()
 }
@@ -262,8 +276,8 @@ func (s *fsScan) claim(path, name, parent string) *bucket {
 	if parent == s.gcStack && (name == "tmp" || name == "projects" || name == "platform") {
 		return mk(m.SourceGCStackData, m.GroupGCStack, "gc-stack/"+name, "")
 	}
-	if parent == filepath.Join(s.home, ".local/share/Steam/steamapps/common") {
-		if game, ok := s.steam[name]; ok {
+	if games, ok := s.steam[parent]; ok {
+		if game, ok := games[name]; ok {
 			b := mk(m.SourceSteamGame, m.GroupGames, game.Name, "Steam, appid "+game.AppID)
 			b.item.Facts.LastActivity = game.LastPlayed
 			return b

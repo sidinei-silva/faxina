@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -283,6 +284,10 @@ func TestKube(t *testing.T) {
 	}
 	if state, _ := CollectKube(context.Background(), &runner.Fake{}); !state.Unknown {
 		t.Fatal("kind ausente precisa marcar Unknown")
+	}
+	missing := &runner.Fake{Errors: map[string]error{"kind get clusters": &exec.Error{Name: "kind", Err: exec.ErrNotFound}}}
+	if state, w := CollectKube(context.Background(), missing); !state.Unknown || len(w) != 0 {
+		t.Fatalf("kind não instalado: unknown=%v avisos=%v", state.Unknown, w)
 	}
 }
 

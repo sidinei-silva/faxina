@@ -1,6 +1,8 @@
 # Faxina
 
-App desktop que mostra o que ocupa o disco, separa o que pode sair do que deve ficar e limpa só o que você confirmar. Feito para Garuda/Arch com btrfs, Docker e kind.
+App desktop que mostra o que ocupa o disco, separa o que pode sair do que deve ficar e limpa só o que você confirmar. Funciona em distros da família **Arch** (Garuda, Manjaro, EndeavourOS) e **Debian/Ubuntu** (Ubuntu 22.04+, Mint, Pop!_OS), com atenção especial a btrfs, Docker e kind.
+
+A tela inicial mostra a distro detectada (pelo `/etc/os-release`), o sistema de arquivos e quais ferramentas foram encontradas, com o comando para instalar as que faltam. Em outras distros, a home, o Docker e os logs funcionam, mas os pacotes do sistema ficam de fora.
 
 ## Status dos itens
 
@@ -13,16 +15,48 @@ App desktop que mostra o que ocupa o disco, separa o que pode sair do que deve f
 
 ## Requisitos
 
-- Go, Node e o CLI do Wails v2 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1`)
-- `webkit2gtk-4.1` e `gtk3`
-- Docker, `kind` e `kubectl` para analisar o ambiente Docker/kind
-- `pacman-contrib` (`paccache`) e `pkexec` para limpar pacotes
+O binário usa o WebKitGTK **do sistema** (ligação dinâmica), então essas bibliotecas não vão embarcadas: instale pelo gerenciador de pacotes. Gere o binário na mesma distro onde ele vai rodar, pois um binário feito no Arch costuma exigir uma glibc mais nova que a do Ubuntu.
+
+### Para compilar
+
+Go, Node e o CLI do Wails v2 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1`), mais:
+
+| | Arch / Garuda | Ubuntu 22.04+ / Debian 12+ |
+|---|---|---|
+| Compilador e GTK/WebKit | `sudo pacman -S base-devel gtk3 webkit2gtk-4.1` | `sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev` |
+
+### Para rodar
+
+| Função | Arch / Garuda | Ubuntu / Debian |
+|---|---|---|
+| Janela (obrigatório) | `gtk3 webkit2gtk-4.1` | `libgtk-3-0 libwebkit2gtk-4.1-0` (já vêm no Ubuntu desktop) |
+| Pedir senha para limpar pacotes | `polkit` (`pkexec`) | `pkexec` (no 22.04: `policykit-1`) |
+| Cache de pacotes | `pacman-contrib` (`paccache`) | `apt-get`, já incluído |
+| Docker, kind (opcional) | Docker no grupo `docker`, `kind`, `kubectl` | idem |
+| Snapshots (opcional) | `snapper` | — |
+| Revisões de snaps (opcional) | — | `snapd` |
+
+Ferramenta ausente não quebra nada: os itens que dependem dela simplesmente não aparecem.
+
+## O que é analisado em cada sistema
+
+| Item | Arch | Ubuntu | Limpeza |
+|---|---|---|---|
+| Pasta pessoal, caches, `node_modules`, Lixeira, Steam | ✓ | ✓ | Pelo app |
+| Docker (imagens, volumes, build cache) e kind | ✓ | ✓ | Pelo app |
+| Journal do systemd | ✓ | ✓ | Manual (comando sugerido) |
+| Cache de pacotes | `paccache` | `/var/cache/apt/archives` | Pelo app, com senha |
+| Pacotes sem uso | órfãos do pacman | `apt autoremove` simulado | Manual |
+| Snapshots do snapper | ✓ | se instalado | Manual |
+| Revisões antigas de snaps | — | ✓ | Manual |
+
+A Steam é procurada na instalação nativa, em `~/.steam/debian-installation`, no snap e no flatpak.
 
 ## Uso
 
 ```sh
 make build             # gera build/bin/faxina
-./build/bin/faxina     # abre o app e já faz a varredura
+./build/bin/faxina     # abre a tela inicial; a varredura começa no botão
 make check             # vet, testes e svelte-check
 make scan              # varredura em JSON, sem UI
 make dry-run           # prévia do Clean padrão, sem alterar nada
@@ -58,18 +92,19 @@ Nada nos seus dados. Para saber o conteúdo dos volumes Docker sem container, el
 - Cada prévia vale uma única vez, e cada item é revalidado logo antes de executar.
 - Volumes e imagens são removidos um a um, sem `-f` e sem prune global. A exceção é `docker builder prune`, sempre `-a -f`, com filtro de idade quando o item é o cache antigo.
 - Caminhos seguem uma allowlist por tipo de item, sem seguir symlinks.
-- `pkexec` só roda um script fixo de `paccache`.
+- `pkexec` só roda comandos fixos: o script de `paccache` no Arch e `/usr/bin/apt-get clean` no Ubuntu. Nenhum dado da varredura entra nesses comandos.
 - Toda execução real fica em `~/.local/state/faxina/clean.jsonl`.
 
 **Apagar não tem como desfazer.** Confira a prévia antes de confirmar.
 
 ## Por que o valor real difere da estimativa
 
-O sistema usa `compress=zstd`, então o tamanho medido pode ser maior que o ocupado de fato. Camadas de imagens são compartilhadas, e snapshots btrfs podem manter dados apagados. Por isso a tela final mostra a diferença real no espaço livre, com a opção de medir de novo.
+Camadas de imagens Docker são compartilhadas e hardlinks apontam para os mesmos dados. No btrfs, `compress=zstd` faz o tamanho medido ser maior que o ocupado de fato, e snapshots podem manter dados apagados. Por isso a tela final mostra a diferença real no espaço livre, com a opção de medir de novo.
 
 ## Limitações conhecidas
 
-- Mede só a biblioteca padrão da Steam e ignora subvolumes aninhados na home.
+- Mede só a biblioteca padrão de cada instalação da Steam e ignora subvolumes aninhados na home.
+- No Ubuntu, `apt autoremove` e revisões de snaps são apenas indicados: a remoção é manual.
 - Snapshots do snapper são apenas indicados: listar e medir exige root.
 - Um volume nomeado nunca é Removível, mesmo vazio.
 - A detecção de arquivos abertos enxerga apenas os processos do seu usuário.

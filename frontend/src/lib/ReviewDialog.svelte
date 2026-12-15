@@ -27,7 +27,7 @@
   </p>
 
   {#if plan.needsRoot}
-    <p class="note">O sistema vai pedir sua senha para limpar os pacotes do pacman.</p>
+    <p class="note">O sistema vai pedir sua senha para limpar o cache de pacotes.</p>
   {/if}
 
   {#if refused.length}

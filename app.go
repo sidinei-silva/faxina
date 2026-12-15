@@ -13,6 +13,7 @@ import (
 	"faxina/internal/model"
 	"faxina/internal/runner"
 	"faxina/internal/scan"
+	"faxina/internal/sysinfo"
 )
 
 // CleanProgress é enviado à UI durante a limpeza.
@@ -26,6 +27,7 @@ type CleanProgress struct {
 type App struct {
 	ctx  context.Context
 	home string
+	sys  model.System
 	svc  *clean.Service
 
 	mu     sync.Mutex
@@ -38,12 +40,15 @@ func NewApp() *App {
 	if err != nil {
 		home = ""
 	}
+	sys := sysinfo.Detect()
 	return &App{
 		home: home,
+		sys:  sys,
 		svc: clean.New(clean.Options{
-			Home:      home,
-			Runner:    runner.Exec{},
-			AuditPath: filepath.Join(home, ".local/state/faxina/clean.jsonl"),
+			Home:       home,
+			Runner:     runner.Exec{},
+			AuditPath:  filepath.Join(home, ".local/state/faxina/clean.jsonl"),
+			Filesystem: sys.Filesystem,
 		}),
 	}
 }
@@ -76,6 +81,9 @@ func (a *App) Cancel() {
 	}
 }
 
+// System descreve a distribuição, o sistema de arquivos e as ferramentas encontradas.
+func (a *App) System() model.System { return a.sys }
+
 // Scan executa uma varredura e a guarda como referência para a limpeza.
 func (a *App) Scan() (model.ScanResult, error) {
 	if a.home == "" {
@@ -89,6 +97,7 @@ func (a *App) Scan() (model.ScanResult, error) {
 	result := scan.Run(ctx, scan.Options{
 		Home:   a.home,
 		Runner: runner.Exec{},
+		System: a.sys,
 		Progress: func(stage string) {
 			runtime.EventsEmit(a.ctx, "scan:progress", stage)
 		},

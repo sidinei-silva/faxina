@@ -1,15 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Cancel, Execute, Preview, ReadDisk, Scan } from '../wailsjs/go/main/App'
+  import { Cancel, Execute, Preview, ReadDisk, Scan, System } from '../wailsjs/go/main/App'
   import { EventsOn } from '../wailsjs/runtime/runtime'
   import DiskStrip from './lib/DiskStrip.svelte'
+  import HomeView from './lib/HomeView.svelte'
   import ItemRow from './lib/ItemRow.svelte'
   import ReviewDialog from './lib/ReviewDialog.svelte'
   import ResultView from './lib/ResultView.svelte'
   import { bytes, groupLabel, plural } from './lib/format'
 
-  type View = 'scanning' | 'list' | 'cleaning' | 'result'
-  let view = $state<View>('scanning')
+  type View = 'home' | 'scanning' | 'list' | 'cleaning' | 'result'
+  let view = $state<View>('home')
+  let system = $state<any>(null)
+  let homeDisk = $state<any>(null)
   let stage = $state('Preparando')
   let result = $state<any>(null)
   let selected = $state<Set<string>>(new Set())
@@ -152,7 +155,8 @@
   onMount(() => {
     const offScan = EventsOn('scan:progress', (s: string) => (stage = s))
     const offClean = EventsOn('clean:progress', (p: any) => (cleanProgress = p))
-    runScan()
+    System().then((s) => (system = s)).catch((err) => (error = `Não foi possível identificar o sistema: ${err}.`))
+    ReadDisk().then((d) => (homeDisk = d)).catch(() => {})
     return () => {
       offScan()
       offClean()
@@ -161,7 +165,10 @@
 </script>
 
 <main>
-  {#if view === 'scanning'}
+  {#if view === 'home'}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <HomeView {system} disk={homeDisk} onscan={runScan} />
+  {:else if view === 'scanning'}
     <section class="waiting" aria-live="polite">
       <h1>Varrendo o disco</h1>
       <div class="sweep"><span></span></div>
@@ -192,11 +199,19 @@
             {/if}
           </h1>
           <p class="sub">
-            O disco está {Math.round(result.disk.usedPercent)}% cheio, com {bytes(result.disk.freeBytes)} livres.
-            Os tamanhos são estimativas: a compressão do btrfs e as camadas compartilhadas do Docker mudam o valor real.
+            {result.system?.name ?? 'Sistema'}: o disco está {Math.round(result.disk.usedPercent)}% cheio, com
+            {bytes(result.disk.freeBytes)} livres.
+            {#if result.system?.filesystem === 'btrfs'}
+              Os tamanhos são estimativas: a compressão do btrfs e as camadas compartilhadas do Docker mudam o valor real.
+            {:else}
+              Os tamanhos são estimativas: as camadas compartilhadas do Docker e os hardlinks mudam o valor real.
+            {/if}
           </p>
         </div>
-        <button class="ghost rescan" disabled={preparing} onclick={runScan}>Varrer de novo</button>
+        <span class="top-actions">
+          <button class="ghost" disabled={preparing} onclick={() => (view = 'home')}>Início</button>
+          <button class="ghost" disabled={preparing} onclick={runScan}>Varrer de novo</button>
+        </span>
       </header>
 
       <DiskStrip
@@ -311,7 +326,7 @@
     font-variant-numeric: tabular-nums;
   }
   .sub { max-width: 72ch; margin: 10px 0 0; color: var(--muted); line-height: 1.45; }
-  .rescan { flex: none; }
+  .top-actions { flex: none; display: flex; gap: 8px; }
   .hint { margin: 10px 0 0; color: var(--muted); font-size: 0.82rem; }
   .warnings { margin-top: 14px; font-size: 0.88rem; }
   .warnings summary { cursor: pointer; }

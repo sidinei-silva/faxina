@@ -3,6 +3,8 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os/exec"
 	"strings"
 
 	"faxina/internal/runner"
@@ -43,6 +45,10 @@ func CollectKube(ctx context.Context, r runner.Runner) (KubeState, []string) {
 	out, err := r.Run(ctx, "kind", "get", "clusters")
 	if err != nil {
 		state.Unknown = true
+		// Sem kind instalado não há cluster; a tela inicial já mostra a ausência.
+		if errors.Is(err, exec.ErrNotFound) {
+			return state, nil
+		}
 		return state, []string{"Não foi possível listar clusters kind; imagens do registry local ficam como Candidatas: " + err.Error()}
 	}
 	var warnings []string
